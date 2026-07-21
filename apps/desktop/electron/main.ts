@@ -39,7 +39,7 @@ import { waitForDashboardPortAnnouncement } from './backend-ready'
 import { shouldLatchBackendStartFailure } from './backend-start-failure'
 import { detectRemoteDisplay, isWindowsBinaryPathInWsl, isWslEnvironment } from './bootstrap-platform'
 import { runBootstrap } from './bootstrap-runner'
-import { codeClientDeepLink } from './code-client-deep-link'
+import { codeClientLaunchAvailable, secondBrainCodeClientDeepLink } from './code-client-deep-link'
 import { applyConnectionChange, resolveTerminalConnection } from './connection-apply'
 import {
   authModeFromStatus,
@@ -67,7 +67,9 @@ import {
   tokenPreview
 } from './connection-config'
 import { adoptServedDashboardToken } from './dashboard-token'
+import { resolveDesktopAppIdentity } from './desktop-app-identity'
 import { loadOrCreateInstallationId, sshOwnershipId } from './desktop-installation'
+import { desktopPluginHome } from './desktop-plugin-home'
 import {
   buildPosixCleanupScript,
   buildWindowsCleanupScript,
@@ -77,7 +79,6 @@ import {
   shouldRemoveAppBundle,
   uninstallArgsForMode
 } from './desktop-uninstall'
-import { desktopPluginHome } from './desktop-plugin-home'
 import { installEmbedReferer } from './embed-referer'
 import { createEventDeduper } from './event-dedupe'
 import { readDirForIpc } from './fs-read-dir'
@@ -199,10 +200,22 @@ import { resolvePickerDefaultPath } from './wsl-path-bridge'
 
 const USER_DATA_OVERRIDE = process.env.HERMES_DESKTOP_USER_DATA_DIR
 
-if (USER_DATA_OVERRIDE) {
-  const resolvedUserData = path.resolve(USER_DATA_OVERRIDE)
-  fs.mkdirSync(resolvedUserData, { recursive: true })
-  app.setPath('userData', resolvedUserData)
+const DESKTOP_IDENTITY = resolveDesktopAppIdentity({
+  appDataPath: app.getPath('appData'),
+  isPackaged: app.isPackaged,
+  packagedName: app.getName(),
+  overrideName: process.env.HERMES_DESKTOP_APP_NAME,
+  userDataOverride: USER_DATA_OVERRIDE ? path.resolve(USER_DATA_OVERRIDE) : undefined
+})
+
+const APP_NAME = DESKTOP_IDENTITY.appName
+const IS_HERMES_DEV_BUILD = DESKTOP_IDENTITY.isDevBuild
+
+app.setName(APP_NAME)
+
+if (DESKTOP_IDENTITY.userDataPath) {
+  fs.mkdirSync(DESKTOP_IDENTITY.userDataPath, { recursive: true })
+  app.setPath('userData', DESKTOP_IDENTITY.userDataPath)
 }
 
 const DEV_SERVER = process.env.HERMES_DESKTOP_DEV_SERVER
@@ -588,7 +601,6 @@ const BOOT_FAKE_STEP_MS = (() => {
   return Math.max(120, raw)
 })()
 
-const APP_NAME = process.env.HERMES_DESKTOP_APP_NAME || 'Hermes'
 const TITLEBAR_HEIGHT = 34
 const MACOS_TRAFFIC_LIGHTS_HEIGHT = 14
 
@@ -876,8 +888,6 @@ function previewFileMetadata(filePath, mimeType) {
   }
 }
 
-app.setName(APP_NAME)
-
 // Windows toast notifications silently no-op unless an AppUserModelID is set:
 // `new Notification().show()` returns without error and nothing appears. The
 // AUMID must match the installed Start Menu shortcut's AUMID, which
@@ -886,7 +896,7 @@ app.setName(APP_NAME)
 // need this, so gate it on Windows. (Fixes: desktop approval/turn notifications
 // never firing on Windows.)
 if (IS_WINDOWS) {
-  app.setAppUserModelId('com.nousresearch.hermes')
+  app.setAppUserModelId(DESKTOP_IDENTITY.appUserModelId)
 }
 
 // Seed the native About panel with the live Hermes version. This is refreshed
@@ -2234,6 +2244,16 @@ async function checkUpdates() {
   let { branch } = readDesktopUpdateConfig()
   const gitDir = path.join(updateRoot, '.git')
 
+  if (IS_HERMES_DEV_BUILD) {
+    return {
+      supported: false,
+      reason: 'custom-build',
+      message: 'Hermes Dev is a pinned custom build; rebuild it from its integration branch to update.',
+      hermesRoot: updateRoot,
+      branch
+    }
+  }
+
   if (!directoryExists(gitDir)) {
     return {
       supported: false,
@@ -2606,6 +2626,10 @@ async function releaseBackendLock(updateRoot, tag) {
 // Detection (checkUpdates / commit changelog / "N behind") stays in the UI;
 // only this apply action changed.
 async function applyUpdates(opts = {}) {
+  if (IS_HERMES_DEV_BUILD) {
+    throw new Error('Hermes Dev cannot self-update; rebuild it from its integration branch.')
+  }
+
   if (updateInFlight) {
     throw new Error('An update is already in progress.')
   }
@@ -9379,8 +9403,20 @@ ipcMain.handle('hermes:hermes-home:local', () =>
   )
 )
 
-ipcMain.handle('hermes:code-client:open', async (_event, payload) => {
-  await shell.openExternal(codeClientDeepLink(payload))
+ipcMain.handle('hermes:desktop-capabilities', () => ({
+  openCodeClient: codeClientLaunchAvailable(IS_HERMES_DEV_BUILD)
+}))
+
+ipcMain.handle('hermes:code-client:open', async (event, payload) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) {
+    throw new Error('Code-client launch rejected from an unexpected renderer')
+  }
+
+  await shell.openExternal(
+    await secondBrainCodeClientDeepLink(payload, {
+      isDevBuild: IS_HERMES_DEV_BUILD
+    })
+  )
 })
 
 ipcMain.handle('hermes:openPreviewInBrowser', async (_event, url) => {
@@ -10323,6 +10359,10 @@ ipcMain.handle('hermes:deep-link-ready', () => {
 })
 
 function registerDeepLinkProtocol() {
+  if (IS_HERMES_DEV_BUILD) {
+    return
+  }
+
   try {
     if (process.defaultApp && process.argv.length >= 2) {
       // Dev: register with the electron exec path + entry script so the OS can

@@ -56,6 +56,7 @@ declare global {
         onControl: (callback: (payload: PetOverlayControl) => void) => () => void
       }
       getBootProgress: () => Promise<DesktopBootProgress>
+      getCapabilities: () => Promise<DesktopCapabilities>
       /** Local desktop-machine Hermes home, independent of the active gateway. */
       getLocalHermesHome: () => Promise<string>
       getConnectionConfig: (profile?: null | string) => Promise<DesktopConnectionConfig>
@@ -245,8 +246,11 @@ declare global {
 
 export interface DesktopCodeClientLaunch {
   client: 'claude-code' | 'codex'
-  cwd: string
-  prompt: string
+  remotePath: string
+}
+
+export interface DesktopCapabilities {
+  openCodeClient: boolean
 }
 
 export interface DesktopMarketplaceSearchItem {

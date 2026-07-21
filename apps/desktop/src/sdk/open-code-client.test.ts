@@ -25,7 +25,7 @@ describe('host.openCodeClient', () => {
       configurable: true,
       value: { openCodeClient }
     })
-    const input = { client: 'codex' as const, cwd: '/Users/test/repo', prompt: 'Review notes/today.md' }
+    const input = { client: 'codex' as const, remotePath: '/home/jason/second-brain/Chats/today.md' }
 
     await host.openCodeClient(input)
 
@@ -34,8 +34,23 @@ describe('host.openCodeClient', () => {
 
   it('fails safely outside the desktop shell', async () => {
     await expect(
-      host.openCodeClient({ client: 'claude-code', cwd: '/Users/test/repo', prompt: 'Review notes/today.md' })
+      host.openCodeClient({ client: 'claude-code', remotePath: '/home/jason/second-brain/Chats/today.md' })
     ).rejects.toThrow('Code-client launch is unavailable')
+  })
+
+  it('reads code-client availability only from the trusted desktop capability bridge', async () => {
+    const getCapabilities = vi.fn().mockResolvedValue({ openCodeClient: true })
+    Object.defineProperty(window, 'hermesDesktop', {
+      configurable: true,
+      value: { getCapabilities }
+    })
+
+    await expect(host.codeClientAvailable()).resolves.toBe(true)
+    expect(getCapabilities).toHaveBeenCalledOnce()
+  })
+
+  it('reports code-client launch unavailable without the trusted capability bridge', async () => {
+    await expect(host.codeClientAvailable()).resolves.toBe(false)
   })
 
   it('returns a frozen copy of the active preview target', () => {

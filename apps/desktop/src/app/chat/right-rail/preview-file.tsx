@@ -563,7 +563,15 @@ function SourceView({ filePath, language, text }: { filePath: string; language: 
 
 type PreviewViewMode = 'diff' | 'rendered' | 'source'
 
-export function LocalFilePreview({ reloadKey, target }: { reloadKey: number; target: PreviewTarget }) {
+export function LocalFilePreview({
+  headerActions,
+  reloadKey,
+  target
+}: {
+  headerActions?: ReactNode
+  reloadKey: number
+  target: PreviewTarget
+}) {
   const { t } = useI18n()
   const [state, setState] = useState<LocalPreviewState>({ loading: true })
   const [forcePreview, setForcePreview] = useState(false)
@@ -947,17 +955,22 @@ export function LocalFilePreview({ reloadKey, target }: { reloadKey: number; tar
           modes={modes}
           onSelect={setUserMode}
           trailing={
-            canEdit ? (
-              <Tip label={`${t.preview.edit} (e)`}>
-                <button
-                  className="flex items-center gap-1 text-[0.625rem] font-bold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground"
-                  onClick={beginEdit}
-                  type="button"
-                >
-                  <Pencil className="size-3" />
-                  {t.preview.edit}
-                </button>
-              </Tip>
+            headerActions || canEdit ? (
+              <>
+                {headerActions}
+                {canEdit && (
+                  <Tip label={`${t.preview.edit} (e)`}>
+                    <button
+                      className="flex items-center gap-1 text-[0.625rem] font-bold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground"
+                      onClick={beginEdit}
+                      type="button"
+                    >
+                      <Pencil className="size-3" />
+                      {t.preview.edit}
+                    </button>
+                  </Tip>
+                )}
+              </>
             ) : null
           }
         />

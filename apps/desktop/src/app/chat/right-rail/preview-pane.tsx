@@ -3,12 +3,19 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { SetTitlebarToolGroup, TitlebarTool } from '@/app/shell/titlebar-controls'
+import { Codicon } from '@/components/ui/codicon'
 import { Tip } from '@/components/ui/tooltip'
 import { type Translations, useI18n } from '@/i18n'
 import { isDesktopFsRemoteMode } from '@/lib/desktop-fs'
 import { Bug } from '@/lib/icons'
+import {
+  codeClientLaunchForPreview,
+  isEligibleCodeClientPreview,
+  type SupportedCodeClient
+} from '@/lib/open-in-code-client'
 import { rafCoalesce } from '@/lib/raf-coalesce'
 import { cn } from '@/lib/utils'
+import { host } from '@/sdk'
 import { notify, notifyError } from '@/store/notifications'
 import { $previewServerRestart, failPreviewServerRestart, type PreviewTarget } from '@/store/preview'
 
@@ -142,6 +149,7 @@ export function PreviewPane({
   const consoleHeight = useStore(consoleState.$height)
   const consoleOpen = useStore(consoleState.$open)
   const [currentUrl, setCurrentUrl] = useState(target.url)
+  const [codeClientAvailable, setCodeClientAvailable] = useState(false)
   const [devtoolsOpen, setDevtoolsOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<PreviewLoadErrorState | null>(null)
@@ -155,6 +163,63 @@ export function PreviewPane({
   const restartingServer =
     previewServerRestart?.status === 'running' &&
     (previewServerRestart.url === target.url || previewServerRestart.url === currentUrl)
+
+  const openInCodeClient = useCallback(
+    (client: SupportedCodeClient) => {
+      void Promise.resolve()
+        .then(() => host.openCodeClient(codeClientLaunchForPreview(client, target)))
+        .catch(error => notifyError(error, `Could not open ${client === 'codex' ? 'Codex' : 'Claude Code'}`))
+    },
+    [target]
+  )
+
+  useEffect(() => {
+    let active = true
+
+    void host
+      .codeClientAvailable()
+      .then(available => {
+        if (active) {
+          setCodeClientAvailable(available)
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setCodeClientAvailable(false)
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const codeClientHeaderActions = codeClientAvailable && isEligibleCodeClientPreview(target) ? (
+    <>
+      <Tip label="Open in Codex">
+        <button
+          aria-label="Open in Codex"
+          className="flex items-center gap-1 text-[0.625rem] font-bold text-muted-foreground transition-colors hover:text-foreground"
+          onClick={() => openInCodeClient('codex')}
+          type="button"
+        >
+          <Codicon name="terminal" size="0.75rem" />
+          Codex
+        </button>
+      </Tip>
+      <Tip label="Open in Claude Code">
+        <button
+          aria-label="Open in Claude Code"
+          className="flex items-center gap-1 text-[0.625rem] font-bold text-muted-foreground transition-colors hover:text-foreground"
+          onClick={() => openInCodeClient('claude-code')}
+          type="button"
+        >
+          <Codicon name="sparkle" size="0.75rem" />
+          Claude Code
+        </button>
+      </Tip>
+    </>
+  ) : undefined
 
   const startConsoleResize = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -639,7 +704,9 @@ export function PreviewPane({
             )}
             ref={hostRef}
           />
-          {!isWebPreview && <LocalFilePreview reloadKey={localReloadKey} target={target} />}
+          {!isWebPreview && (
+            <LocalFilePreview headerActions={codeClientHeaderActions} reloadKey={localReloadKey} target={target} />
+          )}
           {loadError && (
             <PreviewLoadError
               consoleHeight={consoleOpen ? consoleHeight : 0}

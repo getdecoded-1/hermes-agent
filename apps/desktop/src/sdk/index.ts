@@ -44,8 +44,7 @@ export interface ViewportRect {
 
 export interface CodeClientLaunch {
   client: 'claude-code' | 'codex'
-  cwd: string
-  prompt: string
+  remotePath: string
 }
 
 const readViewport = (): ViewportRect => ({
@@ -94,6 +93,17 @@ export const host = {
     const target = $filePreviewTarget.get()
 
     return target ? Object.freeze({ ...target }) : null
+  },
+
+  /** Trusted main-process capability for the Dev-only code-client bridge. */
+  codeClientAvailable: async (): Promise<boolean> => {
+    const getCapabilities = window.hermesDesktop?.getCapabilities
+
+    if (!getCapabilities) {
+      return false
+    }
+
+    return (await getCapabilities()).openCodeClient === true
   },
 
   /** Open a review-before-send prompt in an allowlisted local code client. */
