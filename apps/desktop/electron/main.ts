@@ -39,6 +39,7 @@ import { waitForDashboardPortAnnouncement } from './backend-ready'
 import { shouldLatchBackendStartFailure } from './backend-start-failure'
 import { detectRemoteDisplay, isWindowsBinaryPathInWsl, isWslEnvironment } from './bootstrap-platform'
 import { runBootstrap } from './bootstrap-runner'
+import { codeClientDeepLink } from './code-client-deep-link'
 import { applyConnectionChange, resolveTerminalConnection } from './connection-apply'
 import {
   authModeFromStatus,
@@ -9377,6 +9378,10 @@ ipcMain.handle('hermes:hermes-home:local', () =>
     fs.readFileSync(path.join(HERMES_HOME, 'active_profile'), 'utf8')
   )
 )
+
+ipcMain.handle('hermes:code-client:open', async (_event, payload) => {
+  await shell.openExternal(codeClientDeepLink(payload))
+})
 
 ipcMain.handle('hermes:openPreviewInBrowser', async (_event, url) => {
   if (!(await openPreviewInBrowser(url))) {
